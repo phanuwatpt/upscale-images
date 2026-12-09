@@ -1,0 +1,1643 @@
+<!DOCTYPE html>
+<html lang="th" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PixelPro AI - เพิ่มความละเอียดและความคมชัดของภาพ (Batch Upscaler)</title>
+    <link rel="icon" type="image/png" href="assets/images/favicon.png">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Prompt -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- JSZip for Batch Download -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        dark: {
+                            950: '#090d16',
+                            900: '#0f172a',
+                            850: '#162033',
+                            800: '#1e293b',
+                            700: '#334155',
+                            600: '#475569',
+                        },
+                        brand: {
+                            400: '#60a5fa',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Checkerboard background for transparent images */
+        .bg-checkerboard {
+            background-color: #131c2e;
+            background-image: 
+                linear-gradient(45deg, #1b263b 25%, transparent 25%), 
+                linear-gradient(-45deg, #1b263b 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #1b263b 75%), 
+                linear-gradient(-45deg, transparent 75%, #1b263b 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        /* Custom Range Slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 999px;
+            background: #334155;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #3b82f6;
+            border: 2px solid #ffffff;
+            margin-top: -6px;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+            transition: transform 0.15s ease, background-color 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+            background: #60a5fa;
+        }
+
+        /* Custom Scrollbar for Filmstrip */
+        .filmstrip-scroll::-webkit-scrollbar {
+            height: 6px;
+        }
+        .filmstrip-scroll::-webkit-scrollbar-track {
+            background: #0f172a;
+            border-radius: 999px;
+        }
+        .filmstrip-scroll::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 999px;
+        }
+        .filmstrip-scroll::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        .no-select {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+    </style>
+</head>
+<body class="bg-dark-950 text-gray-100 min-h-screen flex flex-col antialiased selection:bg-brand-500 selection:text-white">
+
+    <!-- Top Navigation Bar -->
+    <header class="border-b border-dark-800 bg-dark-900/80 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-brand-500/20 shrink-0">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-lg tracking-tight text-white">PixelPro <span class="text-brand-400">AI</span></span>
+                        <span class="hidden sm:inline-block text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-400 border border-brand-500/30">Batch HD</span>
+                    </div>
+                    <p class="text-xs text-gray-400 hidden sm:block">เพิ่มความละเอียดภาพที่แตกและเบลอให้คมชัด (รองรับทำทีละหลายภาพ)</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button id="btn-add-more-top" class="hidden text-xs sm:text-sm px-3 py-2 rounded-xl bg-brand-600/20 hover:bg-brand-600/30 text-brand-300 border border-brand-500/40 transition flex items-center gap-1.5 font-medium">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                    </svg>
+                    <span>เพิ่มภาพ</span>
+                </button>
+                <button id="btn-reset-app" class="hidden text-xs sm:text-sm px-3 py-2 rounded-xl bg-dark-800 hover:bg-dark-700 text-gray-300 border border-dark-700 transition flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                    <span>ล้างทั้งหมด</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Hidden File Input outside dropzone so DOM manipulation never breaks it -->
+    <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp,image/*" multiple class="hidden">
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col">
+
+        <!-- STEP 1: Upload Hero View -->
+        <section id="upload-section" class="flex-1 flex flex-col items-center justify-center py-8 sm:py-12">
+            <div class="text-center max-w-2xl mx-auto mb-8">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-dark-800 border border-dark-700 text-xs text-brand-400 mb-4">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    ประมวลผลในเบราว์เซอร์ 100% ปลอดภัย ไม่อัปโหลดขึ้นเซิร์ฟเวอร์
+                </div>
+                <h1 class="text-3xl sm:text-4xl font-bold text-white mb-3 leading-tight">
+                    เปลี่ยนภาพแตก เบลอ ความละเอียดต่ำ<br class="hidden sm:inline"> ให้คมชัดระดับ HD ในคลิกเดียว
+                </h1>
+                <p class="text-gray-400 text-sm sm:text-base">
+                    อัปโหลดได้ทั้งภาพเดี่ยวหรือ<span class="text-white font-medium">เลือกพร้อมกันหลายภาพ</span> ขยายความละเอียดสูงสุด 4 เท่า ลดจุดรบกวน และดาวน์โหลดรวมเป็นไฟล์เดียวได้ทันที
+                </p>
+            </div>
+
+            <!-- Drag & Drop Box -->
+            <div id="drop-zone" class="w-full max-w-2xl rounded-2xl border-2 border-dashed border-dark-600 hover:border-brand-500 bg-dark-900/60 hover:bg-dark-800/60 transition-all duration-200 p-8 sm:p-12 text-center cursor-pointer group relative overflow-hidden">
+                <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-dark-800 group-hover:bg-brand-500/20 border border-dark-700 group-hover:border-brand-500/40 flex items-center justify-center transition-colors">
+                    <svg class="w-8 h-8 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                    </svg>
+                </div>
+                <h3 class="text-lg font-semibold text-white mb-1">ลากรูปภาพหลายๆ ไฟล์มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์</h3>
+                <p class="text-xs sm:text-sm text-gray-400 mb-6">รองรับไฟล์ JPG, PNG, WEBP (เลือกพร้อมกันได้หลายรูป)</p>
+                <button type="button" id="btn-select-files" class="px-6 py-3 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-medium text-sm shadow-lg shadow-brand-600/25 transition inline-flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                    </svg>
+                    เลือกไฟล์รูปภาพ (1 หรือหลายภาพ)
+                </button>
+            </div>
+
+            <!-- Sample Images Section -->
+            <div class="mt-8 w-full max-w-2xl">
+                <p class="text-xs text-center text-gray-400 mb-3">ยังไม่มีรูปภาพ? ทดลองด้วยชุดภาพตัวอย่างที่ความละเอียดต่ำ:</p>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <button type="button" data-sample="batch" class="sample-btn p-2.5 rounded-xl bg-brand-600/15 hover:bg-brand-600/25 border border-brand-500/40 text-left transition flex items-center gap-2.5 col-span-2 sm:col-span-1">
+                        <div class="w-9 h-9 rounded-lg bg-brand-500/20 flex items-center justify-center text-brand-300 shrink-0 font-bold text-xs">3 ภาพ</div>
+                        <div class="overflow-hidden">
+                            <div class="text-xs font-semibold text-brand-300 truncate">ชุดตัวอย่าง 3 ภาพ</div>
+                            <div class="text-[10px] text-gray-400 truncate">ทดสอบทำหลายใบ</div>
+                        </div>
+                    </button>
+                    <button type="button" data-sample="portrait" class="sample-btn p-2.5 rounded-xl bg-dark-900 hover:bg-dark-800 border border-dark-800 hover:border-dark-600 text-left transition flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-lg bg-indigo-500/20 flex items-center justify-center text-indigo-400 shrink-0 font-bold text-xs">บุคคล</div>
+                        <div class="overflow-hidden">
+                            <div class="text-xs font-medium text-gray-200 truncate">ภาพบุคคลเบลอ</div>
+                            <div class="text-[10px] text-gray-500 truncate">180 × 180 px</div>
+                        </div>
+                    </button>
+                    <button type="button" data-sample="anime" class="sample-btn p-2.5 rounded-xl bg-dark-900 hover:bg-dark-800 border border-dark-800 hover:border-dark-600 text-left transition flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-lg bg-pink-500/20 flex items-center justify-center text-pink-400 shrink-0 font-bold text-xs">การ์ตูน</div>
+                        <div class="overflow-hidden">
+                            <div class="text-xs font-medium text-gray-200 truncate">ภาพวาดเส้นแตก</div>
+                            <div class="text-[10px] text-gray-500 truncate">180 × 180 px</div>
+                        </div>
+                    </button>
+                    <button type="button" data-sample="landscape" class="sample-btn p-2.5 rounded-xl bg-dark-900 hover:bg-dark-800 border border-dark-800 hover:border-dark-600 text-left transition flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0 font-bold text-xs">ทิวทัศน์</div>
+                        <div class="overflow-hidden">
+                            <div class="text-xs font-medium text-gray-200 truncate">ภาพวิวมีนอยส์</div>
+                            <div class="text-[10px] text-gray-500 truncate">200 × 150 px</div>
+                        </div>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- STEP 2: Workspace View (Hidden initially) -->
+        <section id="workspace-section" class="hidden flex-1 flex flex-col gap-5">
+
+            <!-- Queue Filmstrip Bar -->
+            <div class="bg-dark-900 rounded-2xl border border-dark-800 p-3 sm:p-4 shadow-lg">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs sm:text-sm font-semibold text-white">คิวรูปภาพทั้งหมด</span>
+                        <span id="queue-counter-badge" class="px-2 py-0.5 rounded-full text-xs font-medium bg-dark-800 text-brand-400 border border-dark-700">0 ภาพ</span>
+                        <span id="queue-done-badge" class="px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">เสร็จแล้ว 0</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="btn-add-more-queue" class="px-3 py-1.5 rounded-lg bg-dark-800 hover:bg-dark-700 text-gray-200 border border-dark-700 text-xs font-medium transition flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                            </svg>
+                            เพิ่มภาพเข้าคิว
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Thumbnails Scrollable List -->
+                <div id="filmstrip-container" class="flex items-center gap-3 overflow-x-auto pb-2 filmstrip-scroll">
+                    <!-- Dynamic thumbnail cards injected here -->
+                </div>
+            </div>
+
+            <!-- Main Editor Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+                <!-- Left/Top: Interactive Before/After Canvas Viewer (8 cols) -->
+                <div class="lg:col-span-8 flex flex-col gap-3">
+                    <!-- Info Bar -->
+                    <div class="bg-dark-900 rounded-2xl border border-dark-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div class="flex items-center gap-2 overflow-hidden">
+                            <span id="active-filename" class="font-medium text-white truncate max-w-[160px] sm:max-w-[240px]">image.png</span>
+                            <span class="text-dark-600">|</span>
+                            <span class="text-gray-400">เดิม: <strong id="orig-dim" class="text-gray-200 font-medium">0 × 0</strong></span>
+                            <svg class="w-4 h-4 text-brand-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
+                            </svg>
+                            <span class="text-gray-400">ใหม่: <strong id="new-dim" class="text-emerald-400 font-semibold">0 × 0</strong></span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" id="btn-toggle-view" class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-dark-700 text-gray-300 border border-dark-700 transition flex items-center gap-1.5 select-none">
+                                <svg class="w-3.5 h-3.5 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                                </svg>
+                                <span id="view-mode-text">กดค้างดูต้นฉบับ</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Comparison Stage -->
+                    <div id="compare-wrapper" class="relative w-full h-[50vh] sm:h-[60vh] bg-checkerboard rounded-2xl border border-dark-800 overflow-hidden flex items-center justify-center shadow-2xl">
+                        
+                        <!-- Loading Overlay -->
+                        <div id="processing-overlay" class="hidden absolute inset-0 z-30 bg-dark-950/85 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center">
+                            <div class="w-12 h-12 rounded-full border-4 border-brand-500/30 border-t-brand-500 animate-spin mb-3"></div>
+                            <p id="processing-title" class="text-sm font-semibold text-white">กำลังเพิ่มความละเอียดและปรับความคมชัด...</p>
+                            <p id="processing-sub" class="text-xs text-gray-400 mt-1">ระบบกำลังประมวลผลพิกเซลทีละชั้น</p>
+                            <div class="w-48 h-1.5 bg-dark-800 rounded-full overflow-hidden mt-3">
+                                <div id="batch-progress-bar" class="h-full bg-brand-500 transition-all duration-200" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- Canvas Container sized dynamically to image aspect ratio -->
+                        <div id="compare-stage" class="relative overflow-hidden shadow-xl cursor-ew-resize no-select">
+                            <!-- Enhanced Result Canvas (Bottom layer - Full) -->
+                            <canvas id="canvas-after" class="block w-full h-full object-contain"></canvas>
+
+                            <!-- Original Image Canvas (Top layer - Clipped) -->
+                            <div id="before-clip" class="absolute inset-0 overflow-hidden" style="clip-path: inset(0 50% 0 0);">
+                                <canvas id="canvas-before" class="block w-full h-full object-contain"></canvas>
+                            </div>
+
+                            <!-- Badges -->
+                            <div class="absolute top-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-dark-950/75 backdrop-blur-md border border-white/10 text-[11px] font-medium text-gray-300 pointer-events-none">
+                                ต้นฉบับ (ก่อนปรับ)
+                            </div>
+                            <div class="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-brand-600/85 backdrop-blur-md border border-brand-400/30 text-[11px] font-medium text-white pointer-events-none">
+                                คมชัดขึ้น (หลังปรับ)
+                            </div>
+
+                            <!-- Split Divider Line & Handle -->
+                            <div id="split-line" class="absolute top-0 bottom-0 z-20 w-0.5 bg-white shadow-[0_0_10px_rgba(0,0,0,0.8)] pointer-events-none" style="left: 50%;">
+                                <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-9 h-9 rounded-full bg-white text-dark-950 shadow-lg flex items-center justify-center border-2 border-brand-500">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M8 9l-3 3 3 3m8-6l3 3-3 3"/>
+                                    </svg>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p class="text-center text-xs text-gray-500">
+                        เลื่อนเส้นแบ่งซ้าย-ขวาเพื่อเปรียบเทียบความแตกต่าง หรือคลิกเลือกรูปด้านบนเพื่อสลับดูผลลัพธ์แต่ละภาพ
+                    </p>
+                </div>
+
+                <!-- Right/Bottom: Enhancement Control Panel (4 cols) -->
+                <div class="lg:col-span-4 bg-dark-900 rounded-2xl border border-dark-800 p-5 flex flex-col gap-5 shadow-xl">
+                    
+                    <!-- Scale Factor -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2.5">1. ระดับการขยายความละเอียด</label>
+                        <div class="grid grid-cols-3 gap-2">
+                            <button type="button" data-scale="1" class="scale-btn py-2.5 px-2 rounded-xl border border-dark-700 bg-dark-800 hover:bg-dark-700 text-gray-300 font-semibold text-sm transition flex flex-col items-center">
+                                <span>1x คมชัด</span>
+                                <span class="text-[10px] font-normal text-gray-400">ขนาดเท่าเดิม</span>
+                            </button>
+                            <button type="button" data-scale="2" class="scale-btn active py-2.5 px-2 rounded-xl border border-brand-500 bg-brand-600/20 text-white font-semibold text-sm transition flex flex-col items-center">
+                                <span>2x HD</span>
+                                <span class="text-[10px] font-normal text-brand-300">สมดุล (แนะนำ)</span>
+                            </button>
+                            <button type="button" data-scale="4" class="scale-btn py-2.5 px-2 rounded-xl border border-dark-700 bg-dark-800 hover:bg-dark-700 text-gray-300 font-semibold text-sm transition flex flex-col items-center">
+                                <span>4x Ultra</span>
+                                <span class="text-[10px] font-normal text-gray-400">ขยายใหญ่สุด</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- AI Preset Modes -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2.5">2. โหมดปรับแต่งอัจฉริยะ</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" data-mode="standard" class="mode-btn active p-2.5 rounded-xl border border-brand-500 bg-brand-600/20 text-left transition">
+                                <div class="text-xs font-semibold text-white">ทั่วไป (Standard)</div>
+                                <div class="text-[10px] text-brand-200 mt-0.5">ภาพถ่ายทั่วไป คมชัดเป็นธรรมชาติ</div>
+                            </button>
+                            <button type="button" data-mode="ultracrisp" class="mode-btn p-2.5 rounded-xl border border-dark-700 bg-dark-800 hover:bg-dark-700 text-left transition">
+                                <div class="text-xs font-semibold text-gray-200">คมชัดสูงสุด (Ultra)</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">แก้ภาพเบลอหนัก ดึงรายละเอียดจัดเต็ม</div>
+                            </button>
+                            <button type="button" data-mode="portrait" class="mode-btn p-2.5 rounded-xl border border-dark-700 bg-dark-800 hover:bg-dark-700 text-left transition">
+                                <div class="text-xs font-semibold text-gray-200">บุคคล / ใบหน้า</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">ผิวเนียน ลดจุดแตก คมชัดดวงตา</div>
+                            </button>
+                            <button type="button" data-mode="anime" class="mode-btn p-2.5 rounded-xl border border-dark-700 bg-dark-800 hover:bg-dark-700 text-left transition">
+                                <div class="text-xs font-semibold text-gray-200">อนิเมะ / โลโก้</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">เส้นขอบคมกริบ สีเรียบเนียน</div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Fine Tuning Sliders -->
+                    <div class="space-y-4 pt-2 border-t border-dark-800">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold uppercase tracking-wider text-gray-400">3. ปรับแต่งรายละเอียด</span>
+                        </div>
+
+                        <!-- Sharpness -->
+                        <div>
+                            <div class="flex justify-between text-xs mb-1.5">
+                                <span class="text-gray-300">ความคมชัดขอบภาพ (Sharpness)</span>
+                                <span id="val-sharpness" class="font-semibold text-brand-400">75%</span>
+                            </div>
+                            <input type="range" id="slider-sharpness" min="0" max="150" value="75" class="w-full">
+                        </div>
+
+                        <!-- Denoise -->
+                        <div>
+                            <div class="flex justify-between text-xs mb-1.5">
+                                <span class="text-gray-300">ลดภาพแตก/จุดรบกวน (Denoise)</span>
+                                <span id="val-denoise" class="font-semibold text-brand-400">40%</span>
+                            </div>
+                            <input type="range" id="slider-denoise" min="0" max="100" value="40" class="w-full">
+                        </div>
+
+                        <!-- Contrast / Clarity -->
+                        <div>
+                            <div class="flex justify-between text-xs mb-1.5">
+                                <span class="text-gray-300">ความมีมิติและสีสัน (Clarity)</span>
+                                <span id="val-contrast" class="font-semibold text-brand-400">25%</span>
+                            </div>
+                            <input type="range" id="slider-contrast" min="0" max="100" value="25" class="w-full">
+                        </div>
+                    </div>
+
+                    <!-- AI Preset Modes -->
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2.5">2. โหมดปรับแต่งอัจฉริยะ</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button" data-mode="standard" class="mode-btn active p-2.5 rounded-xl border border-brand-500 bg-brand-600/20 text-left transition">
+                                <div class="text-xs font-semibold text-white">ทั่วไป (Standard)</div>
+                                <div class="text-[10px] text-brand-200 mt-0.5">ภาพถ่ายทั่วไป คมชัดเป็นธรรมชาติ</div>
+                            </button>
+                            <button type="button" data-mode="portrait" class="mode-btn p-2.5 rounded-xl border border-dark-700 bg-dark-800 hover:bg-dark-700 text-left transition">
+                                <div class="text-xs font-semibold text-gray-200">บุคคล / ใบหน้า</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">ผิวเนียน ลดจุดแตก คมชัดดวงตา</div>
+                            </button>
+                            <button type="button" data-mode="anime" class="mode-btn p-2.5 rounded-xl border border-dark-700 bg-dark-800 hover:bg-dark-700 text-left transition">
+                                <div class="text-xs font-semibold text-gray-200">อนิเมะ / โลโก้</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">เส้นขอบคมกริบ สีเรียบเนียน</div>
+                            </button>
+                            <button type="button" data-mode="denoise" class="mode-btn p-2.5 rounded-xl border border-dark-700 bg-dark-800 hover:bg-dark-700 text-left transition">
+                                <div class="text-xs font-semibold text-gray-200">ลดนอยส์ & คมชัด</div>
+                                <div class="text-[10px] text-gray-400 mt-0.5">แก้ภาพแตกจากการบีบอัดหนัก</div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Fine Tuning Sliders -->
+                    <div class="space-y-4 pt-2 border-t border-dark-800">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold uppercase tracking-wider text-gray-400">3. ปรับแต่งรายละเอียด</span>
+                        </div>
+
+                        <!-- Sharpness -->
+                        <div>
+                            <div class="flex justify-between text-xs mb-1.5">
+                                <span class="text-gray-300">ความคมชัดขอบภาพ (Sharpness)</span>
+                                <span id="val-sharpness" class="font-semibold text-brand-400">65%</span>
+                            </div>
+                            <input type="range" id="slider-sharpness" min="0" max="100" value="65" class="w-full">
+                        </div>
+
+                        <!-- Denoise -->
+                        <div>
+                            <div class="flex justify-between text-xs mb-1.5">
+                                <span class="text-gray-300">ลดภาพแตก/จุดรบกวน (Denoise)</span>
+                                <span id="val-denoise" class="font-semibold text-brand-400">45%</span>
+                            </div>
+                            <input type="range" id="slider-denoise" min="0" max="100" value="45" class="w-full">
+                        </div>
+
+                        <!-- Contrast / Clarity -->
+                        <div>
+                            <div class="flex justify-between text-xs mb-1.5">
+                                <span class="text-gray-300">ความมีมิติและสีสัน (Clarity)</span>
+                                <span id="val-contrast" class="font-semibold text-brand-400">20%</span>
+                            </div>
+                            <input type="range" id="slider-contrast" min="0" max="100" value="20" class="w-full">
+                        </div>
+                    </div>
+
+                    <!-- Apply / Batch Process Buttons -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button type="button" id="btn-process" class="w-full py-2.5 px-3 rounded-xl bg-dark-800 hover:bg-dark-700 border border-dark-700 text-gray-200 font-medium text-xs transition flex items-center justify-center gap-1.5">
+                            <svg class="w-4 h-4 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                            </svg>
+                            <span>ปรับภาพนี้ใหม่</span>
+                        </button>
+                        <button type="button" id="btn-process-all" class="w-full py-2.5 px-3 rounded-xl bg-brand-600/20 hover:bg-brand-600/30 border border-brand-500/50 text-brand-300 font-semibold text-xs transition flex items-center justify-center gap-1.5">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+                            </svg>
+                            <span>ประมวลผลทั้งหมด</span>
+                        </button>
+                    </div>
+
+                    <!-- Download Actions -->
+                    <div class="pt-3 border-t border-dark-800 space-y-2.5">
+                        <!-- Batch Download ZIP (Primary) -->
+                        <div class="bg-dark-850 rounded-xl p-3 border border-dark-700/80 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-medium text-gray-300">ดาวน์โหลดทั้งหมด (.ZIP)</span>
+                                <div class="flex items-center gap-1 bg-dark-900 p-0.5 rounded-lg border border-dark-700 text-[11px]">
+                                    <button type="button" data-format="png" class="fmt-btn active px-2 py-0.5 rounded-md bg-brand-600 text-white font-medium transition">PNG</button>
+                                    <button type="button" data-format="jpg" class="fmt-btn px-2 py-0.5 rounded-md text-gray-400 hover:text-white font-medium transition">JPG</button>
+                                </div>
+                            </div>
+                            <button type="button" id="btn-download-zip" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-sm shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                                </svg>
+                                <span id="btn-zip-label">ดาวน์โหลดทั้งหมด (0 ภาพ)</span>
+                            </button>
+                        </div>
+
+                        <!-- Single Image Download -->
+                        <div>
+                            <div class="text-[11px] text-gray-500 mb-1.5 text-center">หรือบันทึกเฉพาะภาพที่กำลังดูอยู่:</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button type="button" id="btn-download-png" class="py-2 px-3 rounded-xl bg-dark-800 hover:bg-dark-700 border border-dark-700 text-gray-200 font-medium text-xs transition flex items-center justify-center gap-1.5">
+                                    <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                                    </svg>
+                                    ภาพนี้ (.PNG)
+                                </button>
+                                <button type="button" id="btn-download-jpg" class="py-2 px-3 rounded-xl bg-dark-800 hover:bg-dark-700 border border-dark-700 text-gray-200 font-medium text-xs transition flex items-center justify-center gap-1.5">
+                                    <svg class="w-3.5 h-3.5 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                                    </svg>
+                                    ภาพนี้ (.JPG)
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Toast Notification Container (Replaces alert) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <script>
+        // Application State
+        const state = {
+            queue: [], // Array of { id, name, origImg, origWidth, origHeight, resultCanvas, thumbUrl, status: 'pending'|'processing'|'done' }
+            activeIndex: -1,
+            scale: 2,
+            mode: 'standard',
+            sharpness: 75,
+            denoise: 40,
+            contrast: 25,
+            exportFormat: 'png',
+            splitPercent: 50,
+            isDraggingSplit: false,
+            isProcessing: false
+        };
+
+        const modePresets = {
+            standard:   { sharpness: 75,  denoise: 40, contrast: 25 },
+            ultracrisp: { sharpness: 135, denoise: 30, contrast: 45 },
+            portrait:   { sharpness: 65,  denoise: 65, contrast: 20 },
+            anime:      { sharpness: 115, denoise: 55, contrast: 35 }
+        };
+
+        // DOM Elements
+        const uploadSection = document.getElementById('upload-section');
+        const workspaceSection = document.getElementById('workspace-section');
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const btnResetApp = document.getElementById('btn-reset-app');
+        const btnAddMoreTop = document.getElementById('btn-add-more-top');
+        const filmstripContainer = document.getElementById('filmstrip-container');
+        
+        const compareWrapper = document.getElementById('compare-wrapper');
+        const compareStage = document.getElementById('compare-stage');
+        const canvasBefore = document.getElementById('canvas-before');
+        const canvasAfter = document.getElementById('canvas-after');
+        const beforeClip = document.getElementById('before-clip');
+        const splitLine = document.getElementById('split-line');
+        const processingOverlay = document.getElementById('processing-overlay');
+        const processingTitle = document.getElementById('processing-title');
+        const processingSub = document.getElementById('processing-sub');
+        const batchProgressBar = document.getElementById('batch-progress-bar');
+
+        const activeFilenameEl = document.getElementById('active-filename');
+        const origDimEl = document.getElementById('orig-dim');
+        const newDimEl = document.getElementById('new-dim');
+        const queueCounterBadge = document.getElementById('queue-counter-badge');
+        const queueDoneBadge = document.getElementById('queue-done-badge');
+        const btnZipLabel = document.getElementById('btn-zip-label');
+
+        const sliderSharpness = document.getElementById('slider-sharpness');
+        const sliderDenoise = document.getElementById('slider-denoise');
+        const sliderContrast = document.getElementById('slider-contrast');
+        const valSharpness = document.getElementById('val-sharpness');
+        const valDenoise = document.getElementById('val-denoise');
+        const valContrast = document.getElementById('val-contrast');
+
+        // Toast Notification Helper
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-dark-800 border-dark-700 text-gray-100',
+                success: 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200',
+                error: 'bg-red-950/90 border-red-500/50 text-red-200',
+                warning: 'bg-amber-950/90 border-amber-500/50 text-amber-200'
+            };
+            toast.className = `px-4 py-3 rounded-xl border shadow-xl backdrop-blur-md text-xs sm:text-sm font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // Initialize Event Listeners
+        function initEvents() {
+            const on = (el, evt, handler, opts) => {
+                if (el) el.addEventListener(evt, handler, opts);
+            };
+
+            // File Upload Click & Drag/Drop
+            on(dropZone, 'click', (e) => {
+                e.stopPropagation();
+                if (fileInput) {
+                    fileInput.value = '';
+                    fileInput.click();
+                }
+            });
+
+            on(fileInput, 'change', (e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                    const filesArray = Array.from(e.target.files);
+                    e.target.value = ''; // Reset immediately so re-selecting same file works
+                    handleFilesUpload(filesArray);
+                }
+            });
+
+            on(dropZone, 'dragover', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.add('border-brand-500', 'bg-dark-800/80');
+            });
+
+            on(dropZone, 'dragleave', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.remove('border-brand-500', 'bg-dark-800/80');
+            });
+
+            on(dropZone, 'drop', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.remove('border-brand-500', 'bg-dark-800/80');
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleFilesUpload(Array.from(e.dataTransfer.files));
+                }
+            });
+
+            // Also support dropping new images directly onto the workspace
+            on(workspaceSection, 'dragover', (e) => {
+                e.preventDefault();
+            });
+            on(workspaceSection, 'drop', (e) => {
+                e.preventDefault();
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleFilesUpload(Array.from(e.dataTransfer.files));
+                }
+            });
+
+            // Add more images buttons
+            const triggerAddMore = () => {
+                if (state.isProcessing) {
+                    showToast('กรุณารอให้การประมวลผลปัจจุบันเสร็จสิ้นก่อน', 'warning');
+                    return;
+                }
+                if (fileInput) {
+                    fileInput.value = '';
+                    fileInput.click();
+                }
+            };
+            on(btnAddMoreTop, 'click', triggerAddMore);
+            on(document.getElementById('btn-add-more-queue'), 'click', triggerAddMore);
+
+            // Reset App / Clear Queue
+            on(btnResetApp, 'click', () => {
+                if (state.isProcessing) return;
+                state.queue = [];
+                state.activeIndex = -1;
+                if (filmstripContainer) filmstripContainer.innerHTML = '';
+                if (workspaceSection) workspaceSection.classList.add('hidden');
+                if (uploadSection) uploadSection.classList.remove('hidden');
+                if (btnResetApp) btnResetApp.classList.add('hidden');
+                if (btnAddMoreTop) btnAddMoreTop.classList.add('hidden');
+                if (fileInput) fileInput.value = '';
+            });
+
+            // Sample Images
+            document.querySelectorAll('.sample-btn').forEach(btn => {
+                on(btn, 'click', () => {
+                    loadSampleImages(btn.dataset.sample);
+                });
+            });
+
+            // Scale Buttons
+            document.querySelectorAll('.scale-btn').forEach(btn => {
+                on(btn, 'click', () => {
+                    if (state.isProcessing) return;
+                    document.querySelectorAll('.scale-btn').forEach(b => {
+                        b.classList.remove('active', 'bg-brand-600/20', 'border-brand-500', 'text-white');
+                        b.classList.add('border-dark-700', 'bg-dark-800', 'text-gray-300');
+                        const sub = b.querySelector('span:last-child');
+                        if (sub) sub.classList.replace('text-brand-300', 'text-gray-400');
+                    });
+                    btn.classList.add('active', 'bg-brand-600/20', 'border-brand-500', 'text-white');
+                    btn.classList.remove('border-dark-700', 'bg-dark-800', 'text-gray-300');
+                    const sub = btn.querySelector('span:last-child');
+                    if (sub) sub.classList.replace('text-gray-400', 'text-brand-300');
+
+                    state.scale = parseInt(btn.dataset.scale, 10);
+                    state.queue.forEach(item => { item.status = 'pending'; });
+                    renderFilmstrip();
+                    updateDimensionsDisplay();
+                    processAllQueue();
+                });
+            });
+
+            // Mode Buttons
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                on(btn, 'click', () => {
+                    if (state.isProcessing) return;
+                    document.querySelectorAll('.mode-btn').forEach(b => {
+                        b.classList.remove('active', 'border-brand-500', 'bg-brand-600/20');
+                        b.classList.add('border-dark-700', 'bg-dark-800');
+                        const titleEl = b.querySelector('div:first-child');
+                        const descEl = b.querySelector('div:last-child');
+                        if (titleEl) titleEl.classList.replace('text-white', 'text-gray-200');
+                        if (descEl) descEl.classList.replace('text-brand-200', 'text-gray-400');
+                    });
+                    btn.classList.add('active', 'border-brand-500', 'bg-brand-600/20');
+                    btn.classList.remove('border-dark-700', 'bg-dark-800');
+                    const titleEl = btn.querySelector('div:first-child');
+                    const descEl = btn.querySelector('div:last-child');
+                    if (titleEl) titleEl.classList.replace('text-gray-200', 'text-white');
+                    if (descEl) descEl.classList.replace('text-gray-400', 'text-brand-200');
+
+                    const mode = btn.dataset.mode;
+                    state.mode = mode;
+
+                    const preset = modePresets[mode];
+                    if (preset) {
+                        state.sharpness = preset.sharpness;
+                        state.denoise = preset.denoise;
+                        state.contrast = preset.contrast;
+
+                        if (sliderSharpness) sliderSharpness.value = preset.sharpness;
+                        if (sliderDenoise) sliderDenoise.value = preset.denoise;
+                        if (sliderContrast) sliderContrast.value = preset.contrast;
+                        if (valSharpness) valSharpness.textContent = `${preset.sharpness}%`;
+                        if (valDenoise) valDenoise.textContent = `${preset.denoise}%`;
+                        if (valContrast) valContrast.textContent = `${preset.contrast}%`;
+                    }
+
+                    if (state.activeIndex >= 0) {
+                        processSingleItem(state.activeIndex);
+                    }
+                });
+            });
+
+            // Sliders Input
+            on(sliderSharpness, 'input', (e) => {
+                state.sharpness = parseInt(e.target.value, 10);
+                if (valSharpness) valSharpness.textContent = `${state.sharpness}%`;
+            });
+            on(sliderDenoise, 'input', (e) => {
+                state.denoise = parseInt(e.target.value, 10);
+                if (valDenoise) valDenoise.textContent = `${state.denoise}%`;
+            });
+            on(sliderContrast, 'input', (e) => {
+                state.contrast = parseInt(e.target.value, 10);
+                if (valContrast) valContrast.textContent = `${state.contrast}%`;
+            });
+
+            // Re-process current active item button
+            on(document.getElementById('btn-process'), 'click', () => {
+                if (!state.isProcessing && state.activeIndex >= 0) {
+                    processSingleItem(state.activeIndex);
+                }
+            });
+
+            // Process All button
+            on(document.getElementById('btn-process-all'), 'click', () => {
+                if (!state.isProcessing && state.queue.length > 0) {
+                    state.queue.forEach(item => { item.status = 'pending'; });
+                    renderFilmstrip();
+                    processAllQueue();
+                }
+            });
+
+            // Export Format Toggle for ZIP
+            document.querySelectorAll('.fmt-btn').forEach(btn => {
+                on(btn, 'click', () => {
+                    document.querySelectorAll('.fmt-btn').forEach(b => {
+                        b.classList.remove('active', 'bg-brand-600', 'text-white');
+                        b.classList.add('text-gray-400');
+                    });
+                    btn.classList.add('active', 'bg-brand-600', 'text-white');
+                    btn.classList.remove('text-gray-400');
+                    state.exportFormat = btn.dataset.format;
+                });
+            });
+
+            // Split Slider Mouse & Touch Events
+            const startDrag = (e) => {
+                state.isDraggingSplit = true;
+                document.body.classList.add('no-select');
+                updateSplitFromEvent(e);
+            };
+            const onDrag = (e) => {
+                if (!state.isDraggingSplit) return;
+                updateSplitFromEvent(e);
+            };
+            const endDrag = () => {
+                state.isDraggingSplit = false;
+                document.body.classList.remove('no-select');
+            };
+
+            on(compareStage, 'mousedown', startDrag);
+            window.addEventListener('mousemove', onDrag);
+            window.addEventListener('mouseup', endDrag);
+
+            on(compareStage, 'touchstart', startDrag, { passive: true });
+            window.addEventListener('touchmove', onDrag, { passive: true });
+            window.addEventListener('touchend', endDrag);
+
+            // Hold-to-view original button
+            const btnToggleView = document.getElementById('btn-toggle-view');
+            const viewModeText = document.getElementById('view-mode-text');
+            let savedSplit = 50;
+            on(btnToggleView, 'mousedown', () => {
+                savedSplit = state.splitPercent;
+                setSplitPosition(100);
+                if (viewModeText) viewModeText.textContent = 'กำลังดูต้นฉบับ';
+            });
+            on(btnToggleView, 'mouseup', () => {
+                setSplitPosition(savedSplit);
+                if (viewModeText) viewModeText.textContent = 'กดค้างดูต้นฉบับ';
+            });
+            on(btnToggleView, 'mouseleave', () => {
+                if (viewModeText && viewModeText.textContent === 'กำลังดูต้นฉบับ') {
+                    setSplitPosition(savedSplit);
+                    viewModeText.textContent = 'กดค้างดูต้นฉบับ';
+                }
+            });
+
+            window.addEventListener('resize', fitStageToWrapper);
+
+            // Download Buttons
+            on(document.getElementById('btn-download-png'), 'click', () => downloadSingleResult('image/png', 'png'));
+            on(document.getElementById('btn-download-jpg'), 'click', () => downloadSingleResult('image/jpeg', 'jpg'));
+            on(document.getElementById('btn-download-zip'), 'click', downloadAllAsZip);
+        }
+
+        // Helper: Read single File as HTMLImageElement safely
+        function loadImageFromFile(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => resolve({ img, dataUrl: e.target.result });
+                    img.onerror = () => reject(new Error(`ไม่สามารถอ่านไฟล์รูปภาพ ${file.name}`));
+                    img.src = e.target.result;
+                };
+                reader.onerror = () => reject(new Error(`เกิดข้อผิดพลาดในการโหลด ${file.name}`));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // Handle Multiple Files Upload
+        async function handleFilesUpload(files) {
+            const validFiles = files.filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name));
+            if (validFiles.length === 0) {
+                showToast('กรุณาเลือกไฟล์รูปภาพที่รองรับ (JPG, PNG, WEBP)', 'error');
+                return;
+            }
+
+            if (validFiles.length < files.length) {
+                showToast(`ข้ามไฟล์ที่ไม่ใช่รูปภาพ ${files.length - validFiles.length} ไฟล์`, 'warning');
+            }
+
+            showToast(`กำลังนำเข้า ${validFiles.length} รูปภาพ...`, 'info');
+            const startIndex = state.queue.length;
+            let loadedCount = 0;
+
+            for (const file of validFiles) {
+                try {
+                    const { img, dataUrl } = await loadImageFromFile(file);
+                    const cleanName = file.name.replace(/\.[^/.]+$/, '');
+                    state.queue.push({
+                        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                        name: cleanName,
+                        origImg: img,
+                        origWidth: img.naturalWidth || img.width,
+                        origHeight: img.naturalHeight || img.height,
+                        resultCanvas: null,
+                        thumbUrl: dataUrl,
+                        status: 'pending'
+                    });
+                    loadedCount++;
+                } catch (err) {
+                    console.error(err);
+                    showToast(err.message, 'error');
+                }
+            }
+
+            if (loadedCount === 0) return;
+
+            // Switch to Workspace UI
+            uploadSection.classList.add('hidden');
+            workspaceSection.classList.remove('hidden');
+            btnResetApp.classList.remove('hidden');
+            btnAddMoreTop.classList.remove('hidden');
+
+            // Select first newly added image
+            selectQueueItem(startIndex);
+            renderFilmstrip();
+
+            // Automatically process all pending items
+            await processAllQueue();
+        }
+
+        // Generate Procedural Pixelated Sample Images
+        function createSampleCanvas(type) {
+            const c = document.createElement('canvas');
+            const ctx = c.getContext('2d');
+
+            if (type === 'portrait') {
+                c.width = 180;
+                c.height = 180;
+                const grad = ctx.createLinearGradient(0, 0, 180, 180);
+                grad.addColorStop(0, '#312e81');
+                grad.addColorStop(1, '#1e1b4b');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 180, 180);
+
+                // Shoulders
+                ctx.fillStyle = '#0ea5e9';
+                ctx.beginPath();
+                ctx.ellipse(90, 175, 55, 45, 0, Math.PI, 0);
+                ctx.fill();
+
+                // Neck & Head
+                ctx.fillStyle = '#f1c27d';
+                ctx.fillRect(78, 115, 24, 25);
+                ctx.beginPath();
+                ctx.ellipse(90, 82, 34, 42, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Hair
+                ctx.fillStyle = '#1f2937';
+                ctx.beginPath();
+                ctx.arc(90, 72, 37, Math.PI, 0);
+                ctx.fill();
+
+                // Eyes & Smile
+                ctx.fillStyle = '#111827';
+                ctx.beginPath();
+                ctx.arc(77, 80, 3.5, 0, Math.PI * 2);
+                ctx.arc(103, 80, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.strokeStyle = '#991b1b';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(90, 95, 10, 0.15 * Math.PI, 0.85 * Math.PI);
+                ctx.stroke();
+            } else if (type === 'anime') {
+                c.width = 180;
+                c.height = 180;
+                ctx.fillStyle = '#fdf2f8';
+                ctx.fillRect(0, 0, 180, 180);
+
+                // Star / Emblem graphic with sharp diagonal lines (shows aliasing when low-res)
+                ctx.fillStyle = '#ec4899';
+                ctx.beginPath();
+                for (let i = 0; i < 5; i++) {
+                    const outerAngle = (i * 72 - 90) * Math.PI / 180;
+                    const innerAngle = (i * 72 - 54) * Math.PI / 180;
+                    const ox = 90 + Math.cos(outerAngle) * 68;
+                    const oy = 90 + Math.sin(outerAngle) * 68;
+                    const ix = 90 + Math.cos(innerAngle) * 30;
+                    const iy = 90 + Math.sin(innerAngle) * 30;
+                    if (i === 0) ctx.moveTo(ox, oy);
+                    else ctx.lineTo(ox, oy);
+                    ctx.lineTo(ix, iy);
+                }
+                ctx.closePath();
+                ctx.fill();
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = '#831843';
+                ctx.stroke();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 20px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('AI HD', 90, 97);
+            } else {
+                // Landscape with simulated JPEG noise
+                c.width = 200;
+                c.height = 150;
+                const sky = ctx.createLinearGradient(0, 0, 0, 100);
+                sky.addColorStop(0, '#0284c7');
+                sky.addColorStop(1, '#bae6fd');
+                ctx.fillStyle = sky;
+                ctx.fillRect(0, 0, 200, 150);
+
+                // Sun
+                ctx.fillStyle = '#fde047';
+                ctx.beginPath();
+                ctx.arc(155, 35, 16, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Mountains
+                ctx.fillStyle = '#065f46';
+                ctx.beginPath();
+                ctx.moveTo(0, 115);
+                ctx.lineTo(65, 50);
+                ctx.lineTo(130, 115);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.fillStyle = '#047857';
+                ctx.beginPath();
+                ctx.moveTo(75, 115);
+                ctx.lineTo(145, 42);
+                ctx.lineTo(200, 115);
+                ctx.closePath();
+                ctx.fill();
+
+                // Ground
+                ctx.fillStyle = '#10b981';
+                ctx.fillRect(0, 115, 200, 35);
+
+                // Add simulated grain/compression noise
+                const imgData = ctx.getImageData(0, 0, 200, 150);
+                const d = imgData.data;
+                for (let i = 0; i < d.length; i += 4) {
+                    const n = (Math.random() - 0.5) * 28;
+                    d[i] = Math.min(255, Math.max(0, d[i] + n));
+                    d[i + 1] = Math.min(255, Math.max(0, d[i + 1] + n));
+                    d[i + 2] = Math.min(255, Math.max(0, d[i + 2] + n));
+                }
+                ctx.putImageData(imgData, 0, 0);
+            }
+
+            return c.toDataURL('image/png');
+        }
+
+        async function loadSampleImages(sampleKey) {
+            const itemsToLoad = sampleKey === 'batch'
+                ? [
+                    { key: 'portrait', name: 'sample_portrait_lowres' },
+                    { key: 'anime', name: 'sample_emblem_pixel' },
+                    { key: 'landscape', name: 'sample_landscape_noisy' }
+                ]
+                : [{ key: sampleKey, name: `sample_${sampleKey}_lowres` }];
+
+            const startIndex = state.queue.length;
+
+            for (const entry of itemsToLoad) {
+                const dataUrl = createSampleCanvas(entry.key);
+                const img = new Image();
+                await new Promise(resolve => {
+                    img.onload = resolve;
+                    img.src = dataUrl;
+                });
+
+                state.queue.push({
+                    id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                    name: entry.name,
+                    origImg: img,
+                    origWidth: img.width,
+                    origHeight: img.height,
+                    resultCanvas: null,
+                    thumbUrl: dataUrl,
+                    status: 'pending'
+                });
+            }
+
+            uploadSection.classList.add('hidden');
+            workspaceSection.classList.remove('hidden');
+            btnResetApp.classList.remove('hidden');
+            btnAddMoreTop.classList.remove('hidden');
+
+            selectQueueItem(startIndex);
+            renderFilmstrip();
+            await processAllQueue();
+        }
+
+        // Select an Item from Queue to Display in Viewer
+        function selectQueueItem(index) {
+            if (index < 0 || index >= state.queue.length) return;
+            state.activeIndex = index;
+            const item = state.queue[index];
+
+            activeFilenameEl.textContent = item.name;
+            updateDimensionsDisplay();
+
+            // Draw Before Canvas
+            const targetW = item.origWidth * state.scale;
+            const targetH = item.origHeight * state.scale;
+            canvasBefore.width = targetW;
+            canvasBefore.height = targetH;
+            const ctxBefore = canvasBefore.getContext('2d');
+            // Render original blocky/blurry look smoothly stretched for fair comparison
+            ctxBefore.imageSmoothingEnabled = true;
+            ctxBefore.imageSmoothingQuality = 'low';
+            ctxBefore.clearRect(0, 0, targetW, targetH);
+            ctxBefore.drawImage(item.origImg, 0, 0, targetW, targetH);
+
+            // Draw After Canvas (either processed result or temporary original until processed)
+            canvasAfter.width = targetW;
+            canvasAfter.height = targetH;
+            const ctxAfter = canvasAfter.getContext('2d');
+            ctxAfter.clearRect(0, 0, targetW, targetH);
+
+            if (item.resultCanvas && item.resultCanvas.width === targetW && item.resultCanvas.height === targetH) {
+                ctxAfter.drawImage(item.resultCanvas, 0, 0);
+            } else {
+                ctxAfter.drawImage(item.origImg, 0, 0, targetW, targetH);
+            }
+
+            fitStageToWrapper();
+            renderFilmstrip();
+        }
+
+        function updateDimensionsDisplay() {
+            if (state.activeIndex < 0 || !state.queue[state.activeIndex]) return;
+            const item = state.queue[state.activeIndex];
+            origDimEl.textContent = `${item.origWidth} × ${item.origHeight} px`;
+            newDimEl.textContent = `${item.origWidth * state.scale} × ${item.origHeight * state.scale} px (${state.scale}x)`;
+        }
+
+        // Remove Item from Queue
+        function removeQueueItem(index, e) {
+            if (e) e.stopPropagation();
+            if (state.isProcessing) {
+                showToast('กรุณารอให้การประมวลผลเสร็จสิ้นก่อนลบภาพ', 'warning');
+                return;
+            }
+            state.queue.splice(index, 1);
+
+            if (state.queue.length === 0) {
+                state.activeIndex = -1;
+                workspaceSection.classList.add('hidden');
+                uploadSection.classList.remove('hidden');
+                btnResetApp.classList.add('hidden');
+                btnAddMoreTop.classList.add('hidden');
+                return;
+            }
+
+            const nextIndex = Math.min(index, state.queue.length - 1);
+            selectQueueItem(nextIndex);
+        }
+
+        // Render Queue Filmstrip UI
+        function renderFilmstrip() {
+            if (!filmstripContainer) return;
+            filmstripContainer.innerHTML = '';
+
+            const total = state.queue.length;
+            const doneCount = state.queue.filter(i => i.status === 'done').length;
+
+            queueCounterBadge.textContent = `${total} ภาพ`;
+            queueDoneBadge.textContent = `เสร็จแล้ว ${doneCount}`;
+            btnZipLabel.textContent = `ดาวน์โหลดทั้งหมด (${doneCount} ภาพ)`;
+
+            state.queue.forEach((item, idx) => {
+                const isActive = idx === state.activeIndex;
+                const card = document.createElement('div');
+                card.className = `relative shrink-0 w-28 sm:w-32 rounded-xl border p-1.5 cursor-pointer transition-all group ${
+                    isActive
+                        ? 'border-brand-500 bg-brand-600/15 ring-2 ring-brand-500/30'
+                        : 'border-dark-700 bg-dark-850 hover:border-dark-500'
+                }`;
+                card.onclick = () => selectQueueItem(idx);
+
+                let statusBadge = '';
+                if (item.status === 'done') {
+                    statusBadge = `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-semibold">สำเร็จ</span>`;
+                } else if (item.status === 'processing') {
+                    statusBadge = `<span class="px-1.5 py-0.5 rounded bg-brand-500/30 text-brand-200 border border-brand-400/40 text-[9px] font-semibold animate-pulse">กำลังทำ...</span>`;
+                } else {
+                    statusBadge = `<span class="px-1.5 py-0.5 rounded bg-dark-700 text-gray-300 text-[9px]">รอคิว</span>`;
+                }
+
+                card.innerHTML = `
+                    <div class="relative h-16 sm:h-20 w-full rounded-lg overflow-hidden bg-dark-950 mb-1.5">
+                        <img src="${item.thumbUrl}" alt="${item.name}" class="w-full h-full object-cover">
+                        <span class="absolute top-1 left-1 px-1.5 py-0.2 rounded bg-dark-950/80 text-[10px] font-bold text-white">#${idx + 1}</span>
+                        <button type="button" title="ลบภาพนี้" class="btn-remove-item absolute top-1 right-1 w-5 h-5 rounded-md bg-dark-950/80 hover:bg-red-600 text-gray-300 hover:text-white flex items-center justify-center opacity-80 sm:opacity-0 group-hover:opacity-100 transition">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[10px] text-gray-300 truncate font-medium">${item.name}</span>
+                        ${statusBadge}
+                    </div>
+                    <div class="text-[9px] text-gray-500 mt-0.5 truncate">${item.origWidth}×${item.origHeight} → ${item.origWidth * state.scale}×${item.origHeight * state.scale}</div>
+                `;
+
+                const removeBtn = card.querySelector('.btn-remove-item');
+                if (removeBtn) {
+                    removeBtn.addEventListener('click', (e) => removeQueueItem(idx, e));
+                }
+
+                filmstripContainer.appendChild(card);
+            });
+        }
+
+        // Core Image Upscaling & Enhancement Pipeline (Runs 100% Client-Side on Canvas)
+        function enhanceImageToCanvas(sourceImg, scale, options) {
+            const origW = sourceImg.naturalWidth || sourceImg.width;
+            const origH = sourceImg.naturalHeight || sourceImg.height;
+            const finalW = origW * scale;
+            const finalH = origH * scale;
+
+            // Step 1: Draw original into working canvas & apply Edge-Preserving Denoise
+            let workCanvas = document.createElement('canvas');
+            workCanvas.width = origW;
+            workCanvas.height = origH;
+            let workCtx = workCanvas.getContext('2d');
+            workCtx.drawImage(sourceImg, 0, 0, origW, origH);
+
+            if (options.denoise > 0) {
+                const imgData = workCtx.getImageData(0, 0, origW, origH);
+                const denoised = applyBilateralDenoise(imgData, options.denoise / 100);
+                workCtx.putImageData(denoised, 0, 0);
+            }
+
+            // Pre-sharpen at native resolution to recover blurred structure before upscaling
+            if (options.sharpness > 20) {
+                const nativeData = workCtx.getImageData(0, 0, origW, origH);
+                applyMultiScaleDetailEnhancement(nativeData, (options.sharpness / 100) * 0.55, 0);
+                workCtx.putImageData(nativeData, 0, 0);
+            }
+
+            // Step 2: Progressive Multi-Step Resampling (reduces jagged artifacts on 4x)
+            const steps = scale === 4 ? [2, 2] : (scale === 2 ? [2] : []);
+            let currW = origW;
+            let currH = origH;
+
+            for (const stepScale of steps) {
+                const nextW = currW * stepScale;
+                const nextH = currH * stepScale;
+                const nextCanvas = document.createElement('canvas');
+                nextCanvas.width = nextW;
+                nextCanvas.height = nextH;
+                const nextCtx = nextCanvas.getContext('2d');
+                nextCtx.imageSmoothingEnabled = true;
+                nextCtx.imageSmoothingQuality = 'high';
+                nextCtx.drawImage(workCanvas, 0, 0, nextW, nextH);
+
+                // Intermediate micro-sharpening between 2x steps for 4x ultra crisp edges
+                if (scale === 4 && stepScale === 2 && currW === origW && options.sharpness > 0) {
+                    const midData = nextCtx.getImageData(0, 0, nextW, nextH);
+                    applyMultiScaleDetailEnhancement(midData, (options.sharpness / 100) * 0.45, 0);
+                    nextCtx.putImageData(midData, 0, 0);
+                }
+
+                workCanvas = nextCanvas;
+                workCtx = nextCtx;
+                currW = nextW;
+                currH = nextH;
+            }
+
+            // Step 3: Multi-Scale Unsharp Masking (Fine + Medium Edge Recovery) & Local Clarity
+            const finalImgData = workCtx.getImageData(0, 0, finalW, finalH);
+            if (options.sharpness > 0 || options.contrast > 0) {
+                applyMultiScaleDetailEnhancement(finalImgData, options.sharpness / 100, options.contrast / 100);
+                workCtx.putImageData(finalImgData, 0, 0);
+            }
+
+            return workCanvas;
+        }
+
+        // Fast Edge-Preserving Bilateral-like Filter to smooth pixelation/JPEG blocks without blurring edges
+        function applyBilateralDenoise(imageData, strength) {
+            const w = imageData.width;
+            const h = imageData.height;
+            const src = imageData.data;
+            const out = new ImageData(w, h);
+            const dst = out.data;
+
+            const colorThreshold = 15 + strength * 45; // Max color diff to still blend
+            const mixFactor = Math.min(0.85, strength * 0.85);
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const idx = (y * w + x) * 4;
+                    const r0 = src[idx];
+                    const g0 = src[idx + 1];
+                    const b0 = src[idx + 2];
+                    const a0 = src[idx + 3];
+
+                    let sumR = r0, sumG = g0, sumB = b0, weightSum = 1.0;
+
+                    for (let dy = -1; dy <= 1; dy++) {
+                        const ny = y + dy;
+                        if (ny < 0 || ny >= h) continue;
+                        for (let dx = -1; dx <= 1; dx++) {
+                            if (dx === 0 && dy === 0) continue;
+                            const nx = x + dx;
+                            if (nx < 0 || nx >= w) continue;
+
+                            const nIdx = (ny * w + nx) * 4;
+                            const nr = src[nIdx];
+                            const ng = src[nIdx + 1];
+                            const nb = src[nIdx + 2];
+
+                            const diff = (Math.abs(nr - r0) + Math.abs(ng - g0) + Math.abs(nb - b0)) / 3;
+                            if (diff < colorThreshold) {
+                                const weight = 1 - (diff / colorThreshold);
+                                sumR += nr * weight;
+                                sumG += ng * weight;
+                                sumB += nb * weight;
+                                weightSum += weight;
+                            }
+                        }
+                    }
+
+                    const avgR = sumR / weightSum;
+                    const avgG = sumG / weightSum;
+                    const avgB = sumB / weightSum;
+
+                    dst[idx]     = r0 + (avgR - r0) * mixFactor;
+                    dst[idx + 1] = g0 + (avgG - g0) * mixFactor;
+                    dst[idx + 2] = b0 + (avgB - b0) * mixFactor;
+                    dst[idx + 3] = a0;
+                }
+            }
+            return out;
+        }
+
+        // Multi-Scale Detail Recovery (De-blurring + Fine Edge Sharpening + Local Clarity)
+        function applyMultiScaleDetailEnhancement(imageData, sharpStrength, contrastStrength) {
+            const w = imageData.width;
+            const h = imageData.height;
+            const data = imageData.data;
+            const copy = new Uint8ClampedArray(data);
+
+            // Fine edge sharpening (3x3) + Medium structure de-blurring (5x5 radius 2)
+            const fineAmount = sharpStrength * 1.65;
+            const mediumAmount = sharpStrength * 0.75;
+            const contrastFactor = 1 + contrastStrength * 0.42;
+
+            for (let y = 0; y < h; y++) {
+                const ym1 = Math.max(0, y - 1);
+                const yp1 = Math.min(h - 1, y + 1);
+                const ym2 = Math.max(0, y - 2);
+                const yp2 = Math.min(h - 1, y + 2);
+
+                for (let x = 0; x < w; x++) {
+                    const xm1 = Math.max(0, x - 1);
+                    const xp1 = Math.min(w - 1, x + 1);
+                    const xm2 = Math.max(0, x - 2);
+                    const xp2 = Math.min(w - 1, x + 2);
+
+                    const idx = (y * w + x) * 4;
+
+                    for (let c = 0; c < 3; c++) {
+                        const center = copy[idx + c];
+
+                        // 1. Fine 3x3 Gaussian blur for micro-edge crispness
+                        const fineBlur = (
+                            copy[(ym1 * w + xm1) * 4 + c] * 1 +
+                            copy[(ym1 * w + x)   * 4 + c] * 2 +
+                            copy[(ym1 * w + xp1) * 4 + c] * 1 +
+                            copy[(y   * w + xm1) * 4 + c] * 2 +
+                            center * 4 +
+                            copy[(y   * w + xp1) * 4 + c] * 2 +
+                            copy[(yp1 * w + xm1) * 4 + c] * 1 +
+                            copy[(yp1 * w + x)   * 4 + c] * 2 +
+                            copy[(yp1 * w + xp1) * 4 + c] * 1
+                        ) / 16;
+
+                        // 2. Wider 2-pixel radius sample for de-blurring soft edges & local contrast
+                        const wideBlur = (
+                            copy[(ym2 * w + xm2) * 4 + c] +
+                            copy[(ym2 * w + x)   * 4 + c] +
+                            copy[(ym2 * w + xp2) * 4 + c] +
+                            copy[(y   * w + xm2) * 4 + c] +
+                            copy[(y   * w + xp2) * 4 + c] +
+                            copy[(yp2 * w + xm2) * 4 + c] +
+                            copy[(yp2 * w + x)   * 4 + c] +
+                            copy[(yp2 * w + xp2) * 4 + c]
+                        ) / 8;
+
+                        // Combine fine detail + medium structure recovery with halo suppression
+                        let fineDiff = center - fineBlur;
+                        let medDiff = center - wideBlur;
+
+                        // Soft clamp extreme overshoot to prevent harsh white halos on high settings
+                        const maxHalo = 55;
+                        fineDiff = Math.max(-maxHalo, Math.min(maxHalo, fineDiff));
+                        medDiff = Math.max(-maxHalo, Math.min(maxHalo, medDiff));
+
+                        let val = center + (fineDiff * fineAmount) + (medDiff * mediumAmount);
+
+                        // Local clarity & contrast curve around midpoint 128
+                        if (contrastStrength > 0) {
+                            const localContrast = (center - wideBlur) * (contrastStrength * 0.45);
+                            val = (val + localContrast - 128) * contrastFactor + 128;
+                        }
+
+                        data[idx + c] = val < 0 ? 0 : (val > 255 ? 255 : val);
+                    }
+                }
+            }
+        }
+
+        // Process Single Queue Item
+        async function processSingleItem(index) {
+            if (index < 0 || index >= state.queue.length) return;
+            state.isProcessing = true;
+            const item = state.queue[index];
+            item.status = 'processing';
+            renderFilmstrip();
+
+            processingOverlay.classList.remove('hidden');
+            processingTitle.textContent = `กำลังปรับความคมชัด: ${item.name}`;
+            processingSub.textContent = `ขยายขนาด ${state.scale}x (${item.origWidth * state.scale} × ${item.origHeight * state.scale} px)`;
+            batchProgressBar.style.width = '50%';
+
+            // Yield to browser UI thread so spinner renders smoothly
+            await new Promise(r => setTimeout(r, 40));
+
+            try {
+                const enhancedCanvas = enhanceImageToCanvas(item.origImg, state.scale, {
+                    sharpness: state.sharpness,
+                    denoise: state.denoise,
+                    contrast: state.contrast
+                });
+
+                item.resultCanvas = enhancedCanvas;
+                item.status = 'done';
+                batchProgressBar.style.width = '100%';
+
+                if (state.activeIndex === index) {
+                    selectQueueItem(index);
+                } else {
+                    renderFilmstrip();
+                }
+                showToast(`ปรับความคมชัด "${item.name}" เสร็จเรียบร้อย`, 'success');
+            } catch (err) {
+                console.error(err);
+                item.status = 'pending';
+                showToast(`เกิดข้อผิดพลาดในการประมวลผล ${item.name}`, 'error');
+            } finally {
+                state.isProcessing = false;
+                processingOverlay.classList.add('hidden');
+                renderFilmstrip();
+            }
+        }
+
+        // Process All Pending Items in Queue
+        async function processAllQueue() {
+            const pendingIndices = state.queue
+                .map((item, idx) => (item.status !== 'done' ? idx : -1))
+                .filter(idx => idx !== -1);
+
+            if (pendingIndices.length === 0) return;
+
+            state.isProcessing = true;
+            processingOverlay.classList.remove('hidden');
+
+            const totalToProcess = pendingIndices.length;
+
+            for (let i = 0; i < totalToProcess; i++) {
+                const idx = pendingIndices[i];
+                const item = state.queue[idx];
+                item.status = 'processing';
+                renderFilmstrip();
+
+                const percent = Math.round(((i) / totalToProcess) * 100);
+                batchProgressBar.style.width = `${Math.max(8, percent)}%`;
+                processingTitle.textContent = `กำลังประมวลผลภาพที่ ${i + 1} จาก ${totalToProcess}`;
+                processingSub.textContent = `${item.name} (${item.origWidth * state.scale} × ${item.origHeight * state.scale} px)`;
+
+                // Allow UI repaint
+                await new Promise(r => setTimeout(r, 45));
+
+                try {
+                    const enhancedCanvas = enhanceImageToCanvas(item.origImg, state.scale, {
+                        sharpness: state.sharpness,
+                        denoise: state.denoise,
+                        contrast: state.contrast
+                    });
+                    item.resultCanvas = enhancedCanvas;
+                    item.status = 'done';
+
+                    if (state.activeIndex === idx) {
+                        selectQueueItem(idx);
+                    }
+                } catch (err) {
+                    console.error(err);
+                    item.status = 'pending';
+                }
+            }
+
+            batchProgressBar.style.width = '100%';
+            await new Promise(r => setTimeout(r, 150));
+
+            state.isProcessing = false;
+            processingOverlay.classList.add('hidden');
+            if (state.activeIndex >= 0) {
+                selectQueueItem(state.activeIndex);
+            } else {
+                renderFilmstrip();
+            }
+            showToast(`ประมวลผลเสร็จสิ้นทั้งหมด ${totalToProcess} ภาพ!`, 'success');
+        }
+
+        // Fit Comparison Stage inside Wrapper maintaining Aspect Ratio
+        function fitStageToWrapper() {
+            if (state.activeIndex < 0 || !state.queue[state.activeIndex]) return;
+            const item = state.queue[state.activeIndex];
+            const wrapperRect = compareWrapper.getBoundingClientRect();
+            const pad = 24;
+            const maxW = Math.max(200, wrapperRect.width - pad);
+            const maxH = Math.max(200, wrapperRect.height - pad);
+
+            const imgRatio = item.origWidth / item.origHeight;
+            let stageW = maxW;
+            let stageH = stageW / imgRatio;
+
+            if (stageH > maxH) {
+                stageH = maxH;
+                stageW = stageH * imgRatio;
+            }
+
+            compareStage.style.width = `${Math.floor(stageW)}px`;
+            compareStage.style.height = `${Math.floor(stageH)}px`;
+            setSplitPosition(state.splitPercent);
+        }
+
+        // Split Comparison Slider Position
+        function setSplitPosition(percent) {
+            const clamped = Math.max(0, Math.min(100, percent));
+            state.splitPercent = clamped;
+            beforeClip.style.clipPath = `inset(0 ${100 - clamped}% 0 0)`;
+            splitLine.style.left = `${clamped}%`;
+        }
+
+        function updateSplitFromEvent(e) {
+            const rect = compareStage.getBoundingClientRect();
+            if (rect.width <= 0) return;
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const relX = clientX - rect.left;
+            const percent = (relX / rect.width) * 100;
+            setSplitPosition(percent);
+        }
+
+        // Download Single Active Image
+        function downloadSingleResult(mimeType, ext) {
+            if (state.activeIndex < 0 || !state.queue[state.activeIndex]) return;
+            const item = state.queue[state.activeIndex];
+            const targetCanvas = item.resultCanvas || canvasAfter;
+
+            targetCanvas.toBlob((blob) => {
+                if (!blob) {
+                    showToast('ไม่สามารถสร้างไฟล์ดาวน์โหลดได้', 'error');
+                    return;
+                }
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${item.name}_${state.scale}x_HD.${ext}`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                showToast(`ดาวน์โหลด ${item.name}_${state.scale}x_HD.${ext} สำเร็จ`, 'success');
+            }, mimeType, 0.95);
+        }
+
+        // Download All Processed Images as ZIP
+        async function downloadAllAsZip() {
+            const doneItems = state.queue.filter(item => item.status === 'done' && item.resultCanvas);
+            if (doneItems.length === 0) {
+                showToast('ยังไม่มีภาพที่ประมวลผลเสร็จสิ้นสำหรับดาวน์โหลด', 'warning');
+                return;
+            }
+
+            if (typeof JSZip === 'undefined') {
+                showToast('ไม่พบไลบรารี JSZip กรุณารีเฟรชหน้าเว็บ', 'error');
+                return;
+            }
+
+            const btnZip = document.getElementById('btn-download-zip');
+            const origText = btnZipLabel.textContent;
+            btnZip.disabled = true;
+            btnZipLabel.textContent = 'กำลังบีบอัดไฟล์ .ZIP...';
+
+            try {
+                const zip = new JSZip();
+                const ext = state.exportFormat === 'jpg' ? 'jpg' : 'png';
+                const mimeType = state.exportFormat === 'jpg' ? 'image/jpeg' : 'image/png';
+                const usedNames = new Map();
+
+                for (const item of doneItems) {
+                    const blob = await new Promise(resolve => item.resultCanvas.toBlob(resolve, mimeType, 0.95));
+                    if (!blob) continue;
+
+                    let baseName = `${item.name}_${state.scale}x_HD`;
+                    if (usedNames.has(baseName)) {
+                        const count = usedNames.get(baseName) + 1;
+                        usedNames.set(baseName, count);
+                        baseName = `${baseName}_${count}`;
+                    } else {
+                        usedNames.set(baseName, 1);
+                    }
+
+                    zip.file(`${baseName}.${ext}`, blob);
+                }
+
+                const zipBlob = await zip.generateAsync({ type: 'blob' });
+                const url = URL.createObjectURL(zipBlob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `PixelPro_AI_Upscaled_${doneItems.length}_Images.zip`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+                showToast(`ดาวน์โหลดไฟล์ .ZIP รวม ${doneItems.length} ภาพเรียบร้อยแล้ว!`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('เกิดข้อผิดพลาดในการสร้างไฟล์ .ZIP', 'error');
+            } finally {
+                btnZip.disabled = false;
+                btnZipLabel.textContent = origText;
+            }
+        }
+
+        // Boot App safely after DOM is ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initEvents);
+        } else {
+            initEvents();
+        }
+    </script>
+</body>
+</html>
